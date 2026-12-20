@@ -4,6 +4,8 @@
 
 Run and debug Kotlin tests from Neovim with [neotest](https://github.com/nvim-neotest/neotest).
 
+![Running Kotest, kotlin.test and JUnit 5 tests with neotest-kotlin](assets/demo.gif)
+
 Works with:
 
 - **Kotest** (5 and 6)
@@ -387,6 +389,7 @@ It asks for the test code, your versions and the log file (see
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up, test and send a
 change, and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+Security problems: see [SECURITY.md](SECURITY.md).
 
 To work on the plugin:
 

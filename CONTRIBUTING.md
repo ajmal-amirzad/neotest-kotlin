@@ -107,7 +107,9 @@ nvim --headless -u tests/minimal_init.lua \
 5. If you change behaviour or settings, update `README.md` and
    `doc/neotest-kotlin.txt` (they should say the same thing).
 6. Add a line to the `Unreleased` section of `CHANGELOG.md`.
-7. Open a pull request and describe what changed and why.
+7. Open a pull request. The template asks what changed and why, how you
+   tested it, and has a short checklist. It is merged (as one squashed
+   commit) once CI passes and the maintainer has approved it.
 
 CI runs the same checks on Linux and macOS, with Neovim 0.10, stable and
 nightly.
@@ -145,14 +147,27 @@ nightly.
 
 ## Releasing (maintainers)
 
-Once: add a `LUAROCKS_API_KEY` secret to the GitHub repo (Settings → Secrets
-and variables → Actions), with an API key from
-<https://luarocks.org/settings/api-keys>.
+Once: add the `LUAROCKS_API_KEY` secret to the `release` environment (Settings →
+Environments → release), with an API key from
+<https://luarocks.org/settings/api-keys>. Not as a repository secret. The
+environment only accepts `v*` tags and waits for the owner's approval before a
+release runs.
+
+```sh
+gh secret set LUAROCKS_API_KEY --env release   # paste the key when asked
+```
+
+The repo also has two rulesets. "Release tags": only admins can create, move
+or delete `v*` tags. "Protect main": changes go through a pull request with a
+code-owner approval (`.github/CODEOWNERS`) and passing CI checks; no force-push
+or deletion. Admins can bypass both. If you rename or add CI jobs (for example
+new Kotest versions in `ci.yml`), update the required checks in "Protect main"
+(Settings → Rules), or pull requests wait for checks that never run.
 
 For each release:
 
 1. Move the `Unreleased` entries in `CHANGELOG.md` under the new version and
-   date, and commit.
+   date, commit, and push `main`.
 2. Push a tag:
 
    ```sh
@@ -160,10 +175,24 @@ For each release:
    git push origin v0.2.0
    ```
 
-The Release workflow then makes `neotest-kotlin-jvm-0.2.0-1.rockspec` from
+3. Approve the run: open the Release run on the Actions tab, then **Review
+   deployments → release → Approve and deploy**.
+
+To start a release by hand instead (for example to retry one), push the tag,
+then go to Actions → Release → **Run workflow** and pick the tag under "Use
+workflow from". Only the repository owner can release: runs started by anyone
+else stop at the first check.
+
+The Release workflow first checks that the tag is on `main`, that CI passed for
+that commit (it waits for CI to finish) and that `CHANGELOG.md` has a
+`## [0.2.0]` section. After your approval it makes
+`neotest-kotlin-jvm-0.2.0-1.rockspec` from
 `rockspec/neotest-kotlin-jvm-scm-1.rockspec`, builds the `.src.rock`, uploads it to
 luarocks.org (rock name `neotest-kotlin-jvm`) and creates a GitHub release with
 both files attached. Don't commit the versioned rockspec.
+
+The third-party actions in `release.yml` are pinned to commits. To update one,
+replace the hash with the commit of the new version and update the comment.
 
 To upload by hand instead (needs `luarocks` and the tag pushed):
 
