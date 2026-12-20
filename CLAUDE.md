@@ -52,6 +52,9 @@ tests/
 .github/actions/      integration-setup (Neovim, JDK 21, parser), setup-maven (checked download),
                       kotlin-parser (builds the tree-sitter parser for the tests)
 .github/ISSUE_TEMPLATE/  bug_report.yml (issue form, asks for the debug log), config.yml
+.github/CODEOWNERS    every path owned by @ajmal-amirzad (required review on main)
+.github/dependabot.yml  weekly updates of GitHub Actions (workflows and .github/actions/*)
+SECURITY.md           private vulnerability reporting
 CHANGELOG.md          Keep a Changelog; user-visible changes go under "Unreleased"
 CONTRIBUTING.md       setup, commands, change checklist, style, releasing
 ```
@@ -233,11 +236,29 @@ or `.tests/parsers/parser/kotlin.so` (CI compiles fwcd/tree-sitter-kotlin there)
 ## Release
 
 Move the `Unreleased` entries in `CHANGELOG.md` under the new version and
-commit, then push a tag (`git tag v0.2.0 && git push origin v0.2.0`). `release.yml` makes
-`neotest-kotlin-jvm-<ver>-1.rockspec` from the scm-1 rockspec, packs the
-`.src.rock`, uploads it with the `LUAROCKS_API_KEY` secret and creates a GitHub
-release. Never commit versioned rockspecs; the scm-1 file only changes when
+commit, push `main`, then push a tag (`git tag v0.2.0 && git push origin v0.2.0`).
+Also manual: Run workflow on a `v*` tag (`workflow_dispatch`).
+`release.yml` job `verify` (no secrets) checks the owner started it (`github.triggering_actor`), the ref is a `v*` tag, the tag is on main, CI passed for
+that commit (waits up to 60 min) and CHANGELOG has `## [<ver>]`. Job `publish`
+runs in the `release` environment (owner approval required, only `v*` tags,
+holds `LUAROCKS_API_KEY`): makes `neotest-kotlin-jvm-<ver>-1.rockspec` from the
+scm-1 rockspec, packs the `.src.rock`, uploads it and creates a GitHub release.
+Third-party actions there are pinned to commit SHAs; `dkjson` is pinned (2.8-1)
+because `luarocks upload` loads it next to the key. Rulesets: only admins
+create/move/delete `v*` tags or force-push/delete `main`. Never commit versioned rockspecs; the scm-1 file only changes when
 modules, dependencies or shipped folders change.
+
+## GitHub settings (not in the repo)
+
+- Ruleset "Protect main": PR with 1 code-owner approval, squash only, required
+  CI checks (every ci.yml job except the nightly unit tests, by job name), no
+  force-push/deletion; admins bypass. Renaming/adding a CI job means updating
+  the required checks there.
+- Ruleset "Release tags": only admins create/move/delete `v*` tags.
+- Environment `release`: owner approval, `v*` tags only, holds LUAROCKS_API_KEY.
+- CI from outside contributors waits for approval; Dependabot alerts and
+  security updates, secret scanning with push protection, private
+  vulnerability reporting are on.
 
 ## Working agreements
 

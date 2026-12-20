@@ -1,27 +1,120 @@
 name: Release
 
 # Push a version tag to publish, for example:
+#   git push origin main
 #   git tag v0.1.0 && git push origin v0.1.0
-# Needs the LUAROCKS_API_KEY repository secret (https://luarocks.org/settings/api-keys).
+# or start it by hand: Actions → Release → Run workflow, and pick the tag
+# under "Use workflow from".
+#
+# 1. `verify` checks that the repository owner started the run, that it runs
+#    on a v* tag, that the tag is on main, that CI passed for that commit, and
+#    that CHANGELOG.md has the version. It has no secrets.
+# 2. `publish` runs in the `release` environment, which waits for the
+#    repository owner to approve it (Actions tab). Only then does it get the
+#    LUAROCKS_API_KEY secret (https://luarocks.org/settings/api-keys), which
+#    is stored in that environment, not in the repository.
+#
+# Third-party actions are pinned to commits, so a moved tag can't change the
+# code that runs here.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch: # Run workflow button; pick a v* tag as the ref
 
 permissions:
-  contents: write # to create the GitHub release
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  luarocks:
-    name: Publish to luarocks.org
+  verify:
+    name: Check the tag
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # to look up the CI run of the tagged commit
     steps:
-      - uses: actions/checkout@v4
+      - name: Started by the owner, on a version tag
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$ACTOR" != "$OWNER" ]; then
+            echo "::error::Only $OWNER can release; this run was started by $ACTOR."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" != tag ] || [[ "$GITHUB_REF_NAME" != v* ]]; then
+            echo "::error::Run this on a version tag (e.g. v0.2.0), not on $GITHUB_REF_TYPE $GITHUB_REF_NAME."
+            exit 1
+          fi
 
-      - uses: leafo/gh-actions-lua@v10
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: The tag is on main
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main. Push main first, then the tag."
+            exit 1
+          fi
+
+      - name: CHANGELOG.md has this version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no \"## [$version]\" section."
+            exit 1
+          fi
+
+      - name: CI passed for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Wait for CI on main (pushed just before the tag) to finish: up to 60 minutes.
+          for _ in $(seq 1 120); do
+            run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
+              --event push --limit 1 --json status,conclusion,url \
+              --jq '.[0] // empty | "\(.status) \(.conclusion) \(.url)"')"
+            if [ -n "$run" ]; then
+              read -r status conclusion url <<< "$run"
+              if [ "$status" = completed ]; then
+                if [ "$conclusion" = success ]; then
+                  echo "CI passed: $url"
+                  exit 0
+                fi
+                echo "::error::CI did not pass for $GITHUB_SHA ($conclusion): $url"
+                exit 1
+              fi
+            fi
+            sleep 30
+          done
+          echo "::error::No finished CI run for $GITHUB_SHA on main after 60 minutes."
+          exit 1
+
+  publish:
+    name: Publish to luarocks.org
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: release # waits for approval; holds LUAROCKS_API_KEY
+    permissions:
+      contents: write # to create the GitHub release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: leafo/gh-actions-lua@35bcb06abec04ec87df82e08caa84d545348536e # v10
         with:
           luaVersion: "5.1"
 
-      - uses: leafo/gh-actions-luarocks@v4
+      - uses: leafo/gh-actions-luarocks@e65774a6386cb4f24e293dca7fc4ff89165b64c5 # v4
+
+      - name: Install the JSON module `luarocks upload` needs
+        # A fixed version: luarocks.org doesn't allow re-uploading one, so
+        # this is always the same code. It is loaded by the upload step.
+        run: luarocks install dkjson 2.8-1
 
       - name: Create the versioned rockspec
         run: |
@@ -45,9 +138,7 @@ jobs:
       - name: Upload to luarocks.org
         env:
           LUAROCKS_API_KEY: ${{ secrets.LUAROCKS_API_KEY }}
-        run: |
-          luarocks install dkjson # `luarocks upload` needs a JSON module
-          luarocks upload "$ROCKSPEC" --api-key="$LUAROCKS_API_KEY"
+        run: luarocks upload "$ROCKSPEC" --api-key="$LUAROCKS_API_KEY"
 
       - name: Create the GitHub release
         env:

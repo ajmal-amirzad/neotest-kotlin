@@ -387,6 +387,7 @@ It asks for the test code, your versions and the log file (see
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up, test and send a
 change, and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+Security problems: see [SECURITY.md](SECURITY.md).
 
 To work on the plugin:
 
