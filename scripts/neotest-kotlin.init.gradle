@@ -1,0 +1,191 @@
+/*
+ * neotest-kotlin Gradle init script.
+ *
+ * Written in Groovy (not Kotlin DSL) and against old, stable Gradle APIs on
+ * purpose so that it works on old and new Gradle versions alike (tested on
+ * 4.10 through 9.x).
+ *
+ * When the project property `neotestKotlinOutput` is set, every `Test` task
+ * of every project:
+ *   - is forced to re-run (never UP-TO-DATE / FROM-CACHE), and
+ *   - reports each test and suite result as one JSON object per line to the
+ *     file named by that property, including the full descriptor chain so the
+ *     adapter can map Kotest nested containers and JUnit @Nested classes back
+ *     to source positions without guessing.
+ *
+ * One line of the results file (pretty-printed here):
+ *   {"name": "adds()", "className": "com.example.CalcTest", "displayName": "adds()",
+ *    "kind": "test",                 // or "suite" for classes and containers
+ *    "task": ":app:test",            // tells same-named classes in two modules apart
+ *    "parents": [{"name": "Gradle Test Run :app:test", ...}, ..., {"name": "com.example.CalcTest", ...}],
+ *    "result": "FAILURE",            // SUCCESS, FAILURE or SKIPPED
+ *    "duration": 12,
+ *    "errors": [{"message": "...", "type": "...", "stackTrace": "..."}],
+ *    "output": "what the test printed"}
+ *
+ * The adapter reads it in lua/neotest-kotlin/reports.lua (gradle_event).
+ */
+import groovy.json.JsonOutput
+
+def neotestOutPath = gradle.startParameter.projectProperties.get("neotestKotlinOutput")
+if (neotestOutPath == null) {
+    neotestOutPath = System.getProperty("neotestKotlinOutput")
+}
+if (neotestOutPath == null) {
+    return
+}
+
+final File neotestOutFile = new File(neotestOutPath.toString())
+final Object neotestLock = new Object()
+// Create the (empty) results file right away: an empty file tells the adapter
+// that no test ran (e.g. compilation errors). The adapter creates it as well,
+// because this part doesn't run when Gradle reuses its configuration cache.
+neotestOutFile.parentFile?.mkdirs()
+neotestOutFile.text = ""
+
+// Receives the results of one test task. Several test tasks (and their
+// listeners) can run at the same time, so writes to the shared file and to
+// the output buffers go through one lock.
+class NeotestKotlinReporter implements TestListener, TestOutputListener {
+    final File out
+    final Object lock
+    final String taskPath
+    // What each test printed so far, written out with its result.
+    final Map<Object, StringBuilder> output = new HashMap<Object, StringBuilder>()
+
+    NeotestKotlinReporter(File out, Object lock, String taskPath) {
+        this.out = out
+        this.lock = lock
+        this.taskPath = taskPath
+    }
+
+    // Older Gradle versions have no display names: use the name instead.
+    static String displayNameOf(TestDescriptor d) {
+        try {
+            return d.getDisplayName()
+        } catch (Throwable ignored) {
+            return d.getName()
+        }
+    }
+
+    static Map describe(TestDescriptor d) {
+        def m = [name: d.getName(), className: d.getClassName(), displayName: displayNameOf(d)]
+        return m
+    }
+
+    // The parents of a descriptor, outermost first.
+    static List chain(TestDescriptor d) {
+        def parents = []
+        def p = d.getParent()
+        while (p != null) {
+            parents.add(0, describe(p))
+            p = p.getParent()
+        }
+        return parents
+    }
+
+    static String stackTraceOf(Throwable t) {
+        def sw = new StringWriter()
+        t.printStackTrace(new PrintWriter(sw))
+        return sw.toString()
+    }
+
+    List errorsOf(TestResult r) {
+        def errors = []
+        def exceptions = []
+        try {
+            exceptions = r.getExceptions() ?: []
+        } catch (Throwable ignored) {
+            // Older Gradle versions only have the first exception.
+            if (r.getException() != null) exceptions = [r.getException()]
+        }
+        for (Throwable t : exceptions) {
+            errors.add([message: (t.getMessage() ?: t.getClass().getName()), type: t.getClass().getName(), stackTrace: stackTraceOf(t)])
+        }
+        return errors
+    }
+
+    void emit(String kind, TestDescriptor d, TestResult r) {
+        String captured = null
+        synchronized (lock) {
+            def sb = output.remove(d)
+            if (sb != null) captured = sb.toString()
+        }
+        def event = describe(d)
+        event.kind = kind
+        event.task = taskPath
+        event.parents = chain(d)
+        event.result = r.getResultType().toString()
+        event.duration = r.getEndTime() - r.getStartTime()
+        event.errors = errorsOf(r)
+        if (captured != null && captured.length() > 0) event.output = captured
+        def line = JsonOutput.toJson(event)
+        synchronized (lock) {
+            out.append(line + "\n", "UTF-8")
+        }
+    }
+
+    void beforeSuite(TestDescriptor suite) {}
+
+    void afterSuite(TestDescriptor suite, TestResult result) {
+        // Skip the synthetic "Gradle Test Run"/"Gradle Test Executor" suites.
+        if (suite.getParent() == null) return
+        emit("suite", suite, result)
+    }
+
+    void beforeTest(TestDescriptor test) {}
+
+    void afterTest(TestDescriptor test, TestResult result) {
+        emit("test", test, result)
+    }
+
+    void onOutput(TestDescriptor d, TestOutputEvent e) {
+        synchronized (lock) {
+            def sb = output.get(d)
+            if (sb == null) {
+                sb = new StringBuilder()
+                output.put(d, sb)
+            }
+            sb.append(e.getMessage())
+        }
+    }
+}
+
+// Project properties named `neotestKotlinSysProp.<key>` / `neotestKotlinEnv.<key>`
+// are forwarded to the forked test JVMs as system properties / environment
+// variables. This is how Kotest's filters (`KOTEST_INCLUDE_PATTERN`,
+// `kotest.filter.tests`) reach the test JVM: setting them on the Gradle
+// command line itself would only reach the Gradle daemon.
+final Map<String, String> neotestSysProps = [:]
+final Map<String, String> neotestEnv = [:]
+gradle.startParameter.projectProperties.each { k, v ->
+    if (k.startsWith("neotestKotlinSysProp.")) neotestSysProps.put(k.substring("neotestKotlinSysProp.".length()), v)
+    if (k.startsWith("neotestKotlinEnv.")) neotestEnv.put(k.substring("neotestKotlinEnv.".length()), v)
+}
+
+def neotestConfigure = { p ->
+    p.tasks.withType(Test) { t ->
+        // Always run, so every test reports a result: never UP-TO-DATE, and
+        // never restored from the build cache.
+        t.outputs.upToDateWhen { false }
+        // A run may span several test tasks (e.g. `test` and `integrationTest`)
+        // with one set of --tests filters; tasks without matches must not fail.
+        try {
+            t.filter.failOnNoMatchingTests = false
+        } catch (Throwable ignored) {
+        }
+        neotestSysProps.each { k, v -> t.systemProperty(k, v) }
+        neotestEnv.each { k, v -> t.environment(k, v) }
+        def reporter = new NeotestKotlinReporter(neotestOutFile, neotestLock, t.path)
+        t.addTestListener(reporter)
+        t.addTestOutputListener(reporter)
+    }
+}
+
+// `gradle.lifecycle.beforeProject` (Gradle 8.8+) is compatible with isolated
+// projects; older versions only have `allprojects`.
+if (org.gradle.util.GradleVersion.current().baseVersion >= org.gradle.util.GradleVersion.version("8.8")) {
+    gradle.lifecycle.beforeProject(neotestConfigure)
+} else {
+    gradle.allprojects(neotestConfigure)
+}

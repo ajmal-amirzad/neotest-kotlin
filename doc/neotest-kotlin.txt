@@ -1,0 +1,467 @@
+*neotest-kotlin.txt*  Run and debug Kotlin tests              *neotest-kotlin*
+
+==============================================================================
+CONTENTS                                             *neotest-kotlin-contents*
+
+  1. Introduction ............................. |neotest-kotlin-intro|
+  2. Features ................................. |neotest-kotlin-features|
+  3. Requirements ............................. |neotest-kotlin-requirements|
+  4. Install .................................. |neotest-kotlin-install|
+  5. Usage .................................... |neotest-kotlin-usage|
+  6. Settings ................................. |neotest-kotlin-settings|
+  7. Test files ............................... |neotest-kotlin-test-files|
+  8. Debugging ................................ |neotest-kotlin-debugging|
+  9. How it works ............................. |neotest-kotlin-how|
+ 10. What was tested .......................... |neotest-kotlin-tested|
+ 11. Troubleshooting ........................ |neotest-kotlin-troubleshooting|
+ 12. Limitations .............................. |neotest-kotlin-limitations|
+ 13. Alternatives ............................. |neotest-kotlin-alternatives|
+ 14. License .................................. |neotest-kotlin-license|
+
+==============================================================================
+1. INTRODUCTION                                         *neotest-kotlin-intro*
+
+neotest-kotlin is a neotest adapter for Kotlin on the JVM. It finds, runs and
+debugs tests written with:
+
+  - Kotest (5 and 6)
+  - kotlin.test (`@kotlin.test.Test`)
+  - JUnit 4, 5 and 6
+
+in Gradle and Maven projects, including multi-module ones.
+
+You can run a single test, a Kotest `context`, a class, a file, a folder, a
+module or the whole project. Failures show up on the line that failed.
+
+Project page: https://github.com/ajmal-amirzad/neotest-kotlin
+
+==============================================================================
+2. FEATURES                                          *neotest-kotlin-features*
+
+KOTEST                                                 *neotest-kotlin-kotest*
+
+  - All spec styles: FunSpec, DescribeSpec, BehaviorSpec, StringSpec,
+    FreeSpec, WordSpec, ShouldSpec, ExpectSpec, FeatureSpec and
+    AnnotationSpec.
+  - Tests written in the constructor lambda (`FunSpec({ ... })`) or in an
+    `init { }` block.
+  - Containers nested to any depth. Each one can be run on its own.
+  - Disabled and focused variants such as `xtest`, `xdescribe` and `fcontext`.
+  - Tests with `.config(...)`.
+  - Specs that extend your own base class (`class MySpec : BaseSpec()`).
+  - Names with string templates, like `"adds $a and $b"`.
+
+JUNIT AND KOTLIN.TEST                                   *neotest-kotlin-junit*
+
+  - `@Test` from kotlin.test, JUnit 4 (`org.junit`) and JUnit 5/6
+    (`org.junit.jupiter.api`).
+  - `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` and `@TestTemplate`.
+  - `@Nested` inner classes, to any depth.
+  - `@DisplayName` and names in backticks.
+  - Renamed imports (`import org.junit.jupiter.api.Test as JTest`) and fully
+    qualified annotations (`@org.junit.jupiter.api.Test`).
+
+GRADLE                                                 *neotest-kotlin-gradle*
+
+  - Uses `gradlew` if your project has one, otherwise `gradle`.
+  - Kotlin DSL and Groovy DSL builds.
+  - Multi-project builds. Each test runs through its own module's task, such
+    as `:app:test`.
+  - Works with the configuration cache and isolated projects.
+  - Extra test suites such as `src/integrationTest`, and the JVM tests of
+    Kotlin Multiplatform projects (`src/jvmTest`).
+  - Tests always run, even if Gradle thinks nothing changed.
+
+MAVEN                                                   *neotest-kotlin-maven*
+
+  - Uses `mvnw` if your project has one, otherwise `mvn`.
+  - Multi-module projects. Only the module you test is built, plus the
+    modules it depends on (`-pl <module> -am`).
+  - Integration tests (`*IT` classes) run through the Failsafe plugin.
+
+RESULTS                                               *neotest-kotlin-results*
+
+  - Passed, failed or skipped for every test, class and Kotest container.
+  - The failure message is shown on the line that failed, found from the
+    stack trace.
+  - Each test has its own output (what it printed and its stack trace).
+  - If the code doesn't compile, the compiler errors are shown on the right
+    lines.
+
+==============================================================================
+3. REQUIREMENTS                                  *neotest-kotlin-requirements*
+
+  - Neovim 0.10 or newer
+  - neotest and nvim-nio
+  - The Kotlin tree-sitter parser: `:TSInstall kotlin`
+  - A JDK, plus Gradle or Maven. If your project has `gradlew` or `mvnw`,
+    that is used.
+  - For debugging: nvim-dap and a Java or Kotlin debug adapter.
+
+==============================================================================
+4. INSTALL                                            *neotest-kotlin-install*
+
+With lazy.nvim: >lua
+
+  {
+    "nvim-neotest/neotest",
+    dependencies = {
+      "nvim-neotest/nvim-nio",
+      "nvim-lua/plenary.nvim",
+      "nvim-treesitter/nvim-treesitter",
+      "ajmal-amirzad/neotest-kotlin",
+    },
+    config = function()
+      require("neotest").setup({
+        adapters = {
+          require("neotest-kotlin"),
+        },
+      })
+    end,
+  }
+<
+With rocks.nvim (the rock is called `neotest-kotlin-jvm`): >vim
+
+  :Rocks install neotest-kotlin-jvm
+<
+With other plugin managers, install the same plugins and add
+`require("neotest-kotlin")` to the `adapters` list of `neotest.setup()`.
+
+==============================================================================
+5. USAGE                                                *neotest-kotlin-usage*
+
+Use the normal neotest commands. For example: >lua
+
+  require("neotest").run.run()                     -- test under the cursor
+  require("neotest").run.run(vim.fn.expand("%"))   -- current file
+  require("neotest").run.run({ strategy = "dap" }) -- debug test under cursor
+<
+See |neotest.run.run()| for more.
+
+==============================================================================
+6. SETTINGS                                          *neotest-kotlin-settings*
+                                                      *neotest-kotlin-setup*
+
+You don't need to set anything. To change something, call the adapter with a
+table. Settings you leave out keep their defaults: >lua
+
+  require("neotest").setup({
+    adapters = {
+      require("neotest-kotlin")({
+        gradle = { args = { "--offline" } },
+      }),
+    },
+  })
+<
+All settings with their defaults: >lua
+
+  require("neotest-kotlin")({
+    build_tool = nil,
+    gradle = {
+      command = nil,
+      args = {},
+      task = nil,
+      init_script = nil,
+    },
+    maven = {
+      command = nil,
+      args = {},
+      also_make = true,
+    },
+    kotest = {
+      version = nil,
+      spec_classes = {},
+      keywords = {},
+    },
+    test_annotations = {},
+    env = {},
+    ignore_dirs = { ".git", ".gradle", ".idea", ".kotlin", ".mvn", "build",
+      "target", "out", "bin", "node_modules", "generated", "kapt" },
+    is_test_file = nil,
+    dap = {
+      adapter = "kotlin",
+      host = "localhost",
+      port = 5005,
+      timeout_ms = 300000,
+      config = {},
+    },
+    log_level = nil,
+  })
+<
+                                                *neotest-kotlin.build_tool*
+build_tool ~
+  `"gradle"`, `"maven"` or `nil`. When `nil`, the tool is found from the build
+  files next to the test. Only needed if a folder has files for both.
+
+                                            *neotest-kotlin.gradle.command*
+gradle.command ~
+  The Gradle command. A string, a list of strings, or a function that gets the
+  project root and returns either. Default: the project's `gradlew` if there
+  is one, otherwise `gradle` from your `$PATH`. >lua
+
+    gradle = { command = { "gradle", "--no-daemon" } }
+<
+                                               *neotest-kotlin.gradle.args*
+gradle.args ~
+  Extra arguments added to every Gradle run. Default: `{}`.
+
+                                               *neotest-kotlin.gradle.task*
+gradle.task ~
+  The Gradle test task. A string, or a function that gets a table with
+  `module`, `source_set` and `path` and returns a task name (or `nil` for the
+  default). By default the task comes from the folder of the test file:
+
+    `src/test`               `test`
+    `src/jvmTest`            `jvmTest`
+    `src/commonTest`         `jvmTest`
+    `src/integrationTest`    `integrationTest`
+    `src/androidUnitTest`    `testDebugUnitTest`
+>lua
+    gradle = {
+      task = function(ctx)
+        if ctx.source_set == "androidUnitTest" then
+          return "testReleaseUnitTest"
+        end
+      end,
+    }
+<
+                                        *neotest-kotlin.gradle.init_script*
+gradle.init_script ~
+  Path to your own Gradle init script, to replace the one that comes with the
+  plugin (`scripts/neotest-kotlin.init.gradle`). You should not need this.
+
+                                             *neotest-kotlin.maven.command*
+maven.command ~
+  The Maven command, like |neotest-kotlin.gradle.command|. Default: the
+  project's `mvnw` if there is one, otherwise `mvn` from your `$PATH`.
+
+                                                *neotest-kotlin.maven.args*
+maven.args ~
+  Extra arguments added to every Maven run. Default: `{}`.
+
+                                           *neotest-kotlin.maven.also_make*
+maven.also_make ~
+  When `true`, Maven also builds the modules the tested module depends on
+  (`-am`). Turn it off if you install those modules yourself. Default: `true`.
+
+                                            *neotest-kotlin.kotest.version*
+kotest.version ~
+  The Kotest version: a major number (`4`, `5`, `6`) or a string with the
+  minor number (`"6.0"`). It decides how a single test is selected (see
+  |neotest-kotlin-how|); Kotest 6.0 is selected like Kotest 5. Default:
+  `nil`, which reads it from `build.gradle(.kts)`,
+  `gradle/libs.versions.toml`, `gradle.properties` or `pom.xml`. If it can't
+  be found, or only `6` is given, Kotest 6.1 or newer is assumed.
+
+                                       *neotest-kotlin.kotest.spec_classes*
+kotest.spec_classes ~
+  Names of your own base classes whose subclasses are Kotest specs. Usually
+  not needed: specs that extend your own base class are found on their own.
+  Default: `{}`.
+
+                                           *neotest-kotlin.kotest.keywords*
+kotest.keywords ~
+  Names of your own functions that create Kotest tests or containers, for
+  example helpers like `scenario("...") { }`. Default: `{}`.
+
+                                           *neotest-kotlin.test_annotations*
+test_annotations ~
+  Names of your own annotations that mark test methods, on top of `@Test`,
+  `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate` and
+  the others. Default: `{}`.
+
+                                                        *neotest-kotlin.env*
+env ~
+  Extra environment variables for the build. A table, or a function that
+  returns one. Default: `{}`. >lua
+
+    env = { SPRING_PROFILES_ACTIVE = "test" }
+<
+                                                *neotest-kotlin.ignore_dirs*
+ignore_dirs ~
+  Folder names that are never searched for tests. Default: see above.
+
+                                               *neotest-kotlin.is_test_file*
+is_test_file ~
+  A function that gets a file path and returns `true` if it is a test file.
+  Replaces the built-in check (see |neotest-kotlin-test-files|).
+
+                                                        *neotest-kotlin.dap*
+dap ~
+  Debug settings (see |neotest-kotlin-debugging|):
+
+    `adapter`      The nvim-dap adapter name. Default: `"kotlin"`.
+                 Use `"java"` with nvim-jdtls.
+    `host`         Where the test JVM listens. Default: `"localhost"`.
+    `port`         Its debug port. Default: `5005`.
+    `timeout_ms`   How long to wait for the build to start the tests.
+                 Default: `300000` (5 minutes).
+    `config`       Extra fields added to the nvim-dap attach configuration.
+
+                                                  *neotest-kotlin.log_level*
+log_level ~
+  How much is written to the log file (see |neotest-kotlin-troubleshooting|).
+  A |vim.log.levels| value such as `vim.log.levels.DEBUG`, or its name
+  (`"debug"`). Default: `nil`, which uses neotest's own `log_level`.
+
+==============================================================================
+7. TEST FILES                                      *neotest-kotlin-test-files*
+
+A `.kt` file is a test file if it is inside a test folder such as `src/test`,
+`src/jvmTest` or `src/integrationTest` (any `src/<name>` folder whose name
+contains "test"), or if its name ends in `Test.kt`, `Tests.kt`, `Spec.kt` or
+`IT.kt`. Use |neotest-kotlin.is_test_file| to change this.
+
+==============================================================================
+8. DEBUGGING                                        *neotest-kotlin-debugging*
+
+You need nvim-dap and a Java or Kotlin debug adapter. The plugin starts the
+build with the test JVM paused (Gradle `--debug-jvm`, Maven
+`-Dmaven.surefire.debug`), waits until it listens on port 5005, and then tells
+nvim-dap to attach. Set breakpoints first, then run: >lua
+
+  require("neotest").run.run({ strategy = "dap" })
+<
+With kotlin-debug-adapter: >lua
+
+  require("dap").adapters.kotlin = {
+    type = "executable",
+    command = "kotlin-debug-adapter",
+    options = { auto_continue_if_many_stopped = false },
+  }
+<
+If you use nvim-jdtls instead, set: >lua
+
+  require("neotest-kotlin")({ dap = { adapter = "java" } })
+<
+Only one build is debugged at a time. If you debug a folder that holds both a
+Gradle and a Maven project, only the first one is debugged.
+==============================================================================
+9. HOW IT WORKS                                           *neotest-kotlin-how*
+
+Finding tests ~
+  The plugin reads each file with tree-sitter. It follows your imports, so it
+  knows whether `@Test` comes from kotlin.test, JUnit 4 or JUnit 5/6. A class
+  is a Kotest spec if it extends a Kotest spec class, or your own base class
+  that does.
+
+Running with Gradle ~
+  The plugin runs the module's test task with a filter, for example: >sh
+
+    ./gradlew :app:test --tests 'com.example.CalcTest.adds'
+<
+  It also adds a small init script (`scripts/neotest-kotlin.init.gradle`).
+  The script writes each test result to a file, including which container or
+  nested class it belongs to, so the plugin doesn't have to read console
+  output. It also makes sure the tests run even when Gradle thinks nothing
+  changed.
+
+Running with Maven ~
+  The plugin runs, for example: >sh
+
+    mvn test -pl core -am -Dtest='CalcTest#adds+subtracts'
+<
+  and then reads the reports Maven writes to `target/surefire-reports` and
+  `target/failsafe-reports`. It also adds `-Dmaven.test.failure.ignore=true`,
+  so a failing test in one module doesn't stop the tests of the next one, and
+  `-DtrimStackTrace=false`, so Surefire 2.x keeps the line of a failing
+  assertion in its reports.
+
+Running one Kotest test ~
+  The whole spec class is selected, and a filter tells Kotest which test
+  inside it to run:
+
+  - Kotest 6.1 and newer: the `KOTEST_INCLUDE_PATTERN` environment variable
+    (`com.example.CalcSpec.outer -- inner -- test`).
+  - Kotest 4, 5 and 6.0: the `kotest.filter.tests` system property, a
+    regular expression.
+
+  The Kotest version, including the minor number, is read from your build
+  files. Test names with string templates (for example `"adds $x"`) are
+  handled differently by the two filters. With `kotest.filter.tests`, the
+  template becomes a wildcard, so only the tests whose names fit run. With
+  `KOTEST_INCLUDE_PATTERN`, the name can't be matched, so the surrounding
+  `context` or class runs instead. Either way, only the results you asked
+  for are shown.
+
+==============================================================================
+10. WHAT WAS TESTED                                    *neotest-kotlin-tested*
+
+  Gradle    4.10, 6.9, 7.6, 8.14, 9.9
+  Maven     3.2.5, 3.3.9, 3.5.4, 3.6.3, 3.8.8, 3.9.11, 3.10
+  Surefire  2.22.2, 3.5.3, 3.5.6, 3.7.0
+  Kotest    4.0.7, 4.6.4, 5.0.3, 5.5.5, 5.8.1, 5.9.1, 6.0.7, 6.1.11, 6.2.4,
+            6.2.7, 6.3.0
+  JUnit     4.13, 5.13, 5.14, 6.0, 6.1
+
+Surefire 3 needs Maven 3.6.3 or newer, so on older Maven versions use
+Surefire 2.22. Maven before 3.6.3 was tested with a single-module project
+(running tests, not debugging). Kotest 4 and 5 were tested with the Kotlin
+version of their time (Kotlin 1.3 to 1.7 for releases before 5.8). On Maven,
+Kotest 4 needs Surefire 2.22, and Kotest 5 needs Surefire 2.22 or 3.6 and
+newer (see |neotest-kotlin-limitations|). Maven before 3.2,
+Android, Kotlin Multiplatform and Windows have not been tried. Please open an
+issue if something breaks:
+https://github.com/ajmal-amirzad/neotest-kotlin/issues
+
+CI runs the integration tests (real builds of sample projects) on Gradle
+9.9.4 and Maven 3.10.3, with the latest release of the last five Kotest
+versions (5.9 to 6.3).
+
+==============================================================================
+11. TROUBLESHOOTING                           *neotest-kotlin-troubleshooting*
+
+The plugin writes a log file, `neotest-kotlin.log`, in Neovim's log folder
+(|stdpath()| "log"). To see where it is: >vim
+
+  :lua print(require("neotest-kotlin.log").get_filename())
+<
+By default only warnings and errors are written. To see everything (which
+build and module were found, the exact Gradle or Maven command, where results
+were read from, and tests that got no result), turn on debug logging and run
+the test again: >lua
+
+  require("neotest-kotlin")({ log_level = vim.log.levels.DEBUG })
+<
+Without |neotest-kotlin.log_level|, the plugin uses neotest's own
+`log_level` setting. The build's own output is shown in neotest's output
+window for each test.
+
+Please attach the log when you report a bug:
+https://github.com/ajmal-amirzad/neotest-kotlin/issues
+
+==============================================================================
+12. LIMITATIONS                                   *neotest-kotlin-limitations*
+
+  - Tests created while the tests run (`withData`, parameterized tests,
+    `@TestFactory`) show as one result on the line that declares them. If any
+    case fails, that line fails, and the message says which case.
+  - Tests inherited from an abstract base class are not shown.
+  - Maven only runs classes whose names match its defaults (`*Test`, `Test*`,
+    `*Tests`, `*TestCase`). Other classes show as skipped.
+  - Results appear when the run finishes, not one by one.
+  - Android instrumented tests are not supported.
+  - On Maven, Kotest 5 needs Surefire 2.22 or 3.6 and newer. Surefire 3.0
+    to 3.5 report Kotest 5 tests without names: failures still show on the
+    right test (found by the line in the stack trace), but passed tests show
+    as not reported. Kotest 4 needs Surefire 2.22; with Surefire 3 it reports
+    only top-level tests. Gradle and Kotest 6 don't have these problems.
+  - Maven selects tests by class name in every module it builds. When a
+    module it depends on (built with `-am`) has a test class with the same
+    full name, that class runs too. Its result doesn't stop your tests or
+    replace their results.
+
+==============================================================================
+13. ALTERNATIVES                                 *neotest-kotlin-alternatives*
+
+  - codymikol/neotest-kotlin, another neotest adapter for Kotlin:
+    https://github.com/codymikol/neotest-kotlin
+    Both plugins use the same module name (`require("neotest-kotlin")`), so
+    install only one of them.
+
+==============================================================================
+14. LICENSE                                          *neotest-kotlin-license*
+
+MIT. See the LICENSE file.
+
+ vim:tw=78:ts=8:sw=2:et:ft=help:norl:

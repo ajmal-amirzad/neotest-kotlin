@@ -1,0 +1,55 @@
+name: Release
+
+# Push a version tag to publish, for example:
+#   git tag v0.1.0 && git push origin v0.1.0
+# Needs the LUAROCKS_API_KEY repository secret (https://luarocks.org/settings/api-keys).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # to create the GitHub release
+
+jobs:
+  luarocks:
+    name: Publish to luarocks.org
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: leafo/gh-actions-lua@v10
+        with:
+          luaVersion: "5.1"
+
+      - uses: leafo/gh-actions-luarocks@v4
+
+      - name: Create the versioned rockspec
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          rockspec="neotest-kotlin-jvm-$version-1.rockspec"
+          luarocks new_version rockspec/neotest-kotlin-jvm-scm-1.rockspec "$version" --tag="$GITHUB_REF_NAME"
+          # keep the generated file at the top level, wherever luarocks wrote it
+          if [ ! -f "$rockspec" ]; then mv "rockspec/$rockspec" "$rockspec"; fi
+          echo "ROCKSPEC=$rockspec" >> "$GITHUB_ENV"
+          cat "$rockspec"
+
+      - name: Check the rockspec
+        run: |
+          luarocks lint "$ROCKSPEC"
+          luarocks make --local "$ROCKSPEC"
+          test -f ~/.luarocks/lib/luarocks/rocks-5.1/neotest-kotlin-jvm/*/scripts/neotest-kotlin.init.gradle
+
+      - name: Build the .src.rock
+        run: luarocks pack "$ROCKSPEC"
+
+      - name: Upload to luarocks.org
+        env:
+          LUAROCKS_API_KEY: ${{ secrets.LUAROCKS_API_KEY }}
+        run: |
+          luarocks install dkjson # `luarocks upload` needs a JSON module
+          luarocks upload "$ROCKSPEC" --api-key="$LUAROCKS_API_KEY"
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" ./*.src.rock "$ROCKSPEC" --generate-notes

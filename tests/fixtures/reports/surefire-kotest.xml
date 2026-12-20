@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="com.example.FunSpecTest" time="0.012" tests="5" errors="0" skipped="1" failures="2">
+  
+  <testcase name="top passes" classname="com.example.FunSpecTest" time="0.0"/>
+  <testcase name="top fails" classname="com.example.FunSpecTest" time="0.001">
+    <failure message="expected:&lt;2&gt; but was:&lt;1&gt;" type="org.opentest4j.AssertionFailedError"><![CDATA[org.opentest4j.AssertionFailedError: expected:<2> but was:<1>
+	at com.example.FunSpecTest$1$2.invokeSuspend(FunSpecTest.kt:8)
+	at com.example.FunSpecTest$1$2.invoke(FunSpecTest.kt)]]></failure>
+  </testcase>
+  <testcase name="a context/nested passes" classname="com.example.FunSpecTest" time="0.001"/>
+  <testcase name="a context/deeper/deep fails" classname="com.example.FunSpecTest" time="0.002">
+    <failure message="expected:&lt;b&gt; but was:&lt;a&gt;" type="org.opentest4j.AssertionFailedError"><![CDATA[org.opentest4j.AssertionFailedError: expected:<b> but was:<a>
+	at com.example.FunSpecTest$1$3$2$1.invokeSuspend(FunSpecTest.kt:12)
+	at com.example.FunSpecTest$1$3$2$1.invoke(FunSpecTest.kt)]]></failure>
+  </testcase>
+  <testcase name="disabled" classname="com.example.FunSpecTest" time="0.0">
+    <skipped message="Disabled by xmethod"/>
+  </testcase>
+</testsuite>

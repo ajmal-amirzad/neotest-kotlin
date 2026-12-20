@@ -1,0 +1,26 @@
+name: Integration test setup
+description: Neovim, JDK 21 and the Kotlin tree-sitter parser for the integration tests.
+
+runs:
+  using: composite
+  steps:
+    - uses: rhysd/action-setup-vim@v1
+      with:
+        neovim: true
+        version: stable
+
+    # JDK 21: the JDK the integration tests were last run on locally.
+    # JUnit 6 needs at least 17.
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "21"
+
+    - name: Cache Maven repository
+      uses: actions/cache@v4
+      with:
+        path: ~/.m2/repository
+        key: maven-${{ github.job }}-${{ hashFiles('tests/integration/**') }}
+        restore-keys: maven-
+
+    - uses: ./.github/actions/kotlin-parser

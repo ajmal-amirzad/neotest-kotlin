@@ -1,0 +1,31 @@
+name: Set up Maven
+description: Download a Maven release from the Apache archive, check its SHA-512 and put it on PATH.
+
+inputs:
+  version:
+    description: Maven version, e.g. 3.10.3
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install Maven ${{ inputs.version }}
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        base="https://archive.apache.org/dist/maven/maven-3/${VERSION}/binaries"
+        file="apache-maven-${VERSION}-bin.tar.gz"
+        dir="${RUNNER_TEMP}/maven"
+        mkdir -p "$dir"
+        curl -fsSL -o "$dir/$file" "$base/$file"
+        expected="$(curl -fsSL "$base/$file.sha512" | awk '{print $1}')"
+        actual="$(sha512sum "$dir/$file" | awk '{print $1}')"
+        if [ "$expected" != "$actual" ]; then
+          echo "SHA-512 mismatch for $file" >&2
+          exit 1
+        fi
+        tar xzf "$dir/$file" -C "$dir"
+        echo "$dir/apache-maven-${VERSION}/bin" >> "$GITHUB_PATH"
+        echo "NEOTEST_KOTLIN_MAVEN=$dir/apache-maven-${VERSION}/bin/mvn" >> "$GITHUB_ENV"

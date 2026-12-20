@@ -1,0 +1,167 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (StyLua)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: JohnnyMorganz/stylua-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          version: 2.7.0
+          args: --check lua tests
+
+  rockspec:
+    name: Rockspec
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leafo/gh-actions-lua@v10
+        with:
+          luaVersion: "5.1"
+      - uses: leafo/gh-actions-luarocks@v4
+      - name: Lint and install the rock from this checkout
+        run: |
+          luarocks lint rockspec/neotest-kotlin-jvm-scm-1.rockspec
+          luarocks make --local rockspec/neotest-kotlin-jvm-scm-1.rockspec
+          test -f ~/.luarocks/lib/luarocks/rocks-5.1/neotest-kotlin-jvm/scm-1/scripts/neotest-kotlin.init.gradle
+          test -f ~/.luarocks/share/lua/5.1/neotest-kotlin/init.lua
+
+  test:
+    name: Unit tests (Neovim ${{ matrix.nvim }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        nvim: [v0.10.4, stable, nightly]
+        include:
+          - os: macos-latest
+            nvim: stable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.nvim }}
+
+      - uses: ./.github/actions/kotlin-parser
+
+      - name: Run unit tests
+        run: make test
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: stable
+
+      - uses: ./.github/actions/kotlin-parser
+
+      - name: Run unit tests with coverage
+        # `shell: bash` enables pipefail, so a failure is not hidden by `tee`
+        shell: bash
+        run: make coverage COVERAGE_MIN=99 | tee coverage.txt
+
+      - name: Add coverage to the job summary
+        if: always()
+        run: |
+          {
+            echo '### Line coverage'
+            echo '```'
+            grep -E '^[a-z_]+\.lua|^TOTAL' coverage.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Integration tests run real Gradle and Maven builds of sample projects (see
+  # tests/integration/support.lua). Each job varies one thing; the rest stays
+  # at the defaults in support.lua.
+
+  integration:
+    name: Integration (${{ matrix.tool == 'gradle' && 'Gradle 9.9.4' || 'Maven 3.10.3' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # One job per build tool, so both run at the same time.
+        tool: [gradle, maven]
+    env:
+      NEOTEST_KOTLIN_TOOLS: ${{ matrix.tool }}
+      NEOTEST_KOTLIN_SUITES: junit4,junit5,junit6,kotest,regression
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/integration-setup
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.4"
+      - uses: ./.github/actions/setup-maven
+        with:
+          version: "3.10.3"
+      - name: Run integration tests
+        run: make integration
+
+  integration-kotest:
+    name: Integration (Kotest ${{ matrix.kotest }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The latest patch of the last five Kotest minor versions, on Gradle 9.9.4
+        # and Maven 3.10.3.
+        kotest: ["6.3.0", "6.2.7", "6.1.11", "6.0.7", "5.9.1"]
+    env:
+      NEOTEST_KOTLIN_TOOLS: gradle,maven
+      NEOTEST_KOTLIN_SUITES: kotest
+      NEOTEST_KOTLIN_KOTEST: ${{ matrix.kotest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/integration-setup
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.4"
+      - uses: ./.github/actions/setup-maven
+        with:
+          version: "3.10.3"
+      - name: Run integration tests
+        run: make integration
+
+  integration-mixed:
+    name: Integration (Gradle and Maven builds in one folder)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEOTEST_KOTLIN_TOOLS: gradle,maven
+      NEOTEST_KOTLIN_SUITES: mixed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/integration-setup
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.4"
+      - uses: ./.github/actions/setup-maven
+        with:
+          version: "3.10.3"
+      - name: Run integration tests
+        run: make integration

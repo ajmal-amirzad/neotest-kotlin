@@ -1,0 +1,14 @@
+name: Kotlin tree-sitter parser
+description: Build the Kotlin tree-sitter parser into .tests/parsers, where tests/minimal_init.lua finds it.
+
+runs:
+  using: composite
+  steps:
+    - name: Build the Kotlin tree-sitter parser
+      shell: bash
+      run: |
+        git clone --depth=1 https://github.com/fwcd/tree-sitter-kotlin .tests/tree-sitter-kotlin
+        mkdir -p .tests/parsers/parser
+        cc -shared -fPIC -O2 -I .tests/tree-sitter-kotlin/src \
+          .tests/tree-sitter-kotlin/src/parser.c .tests/tree-sitter-kotlin/src/scanner.c \
+          -o .tests/parsers/parser/kotlin.so

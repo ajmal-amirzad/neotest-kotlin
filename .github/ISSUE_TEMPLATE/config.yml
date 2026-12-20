@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Read the docs
+    url: https://github.com/ajmal-amirzad/neotest-kotlin#readme
+    about: Settings, debugging, troubleshooting and known limitations.
