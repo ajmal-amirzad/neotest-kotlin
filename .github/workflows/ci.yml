@@ -18,8 +18,8 @@ jobs:
     name: Lint (StyLua)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: JohnnyMorganz/stylua-action@v4
+      - uses: actions/checkout@v7
+      - uses: JohnnyMorganz/stylua-action@v5
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           version: 2.7.0
@@ -29,11 +29,11 @@ jobs:
     name: Rockspec
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: leafo/gh-actions-lua@v10
+      - uses: actions/checkout@v7
+      - uses: leafo/gh-actions-lua@v13.1.0
         with:
           luaVersion: "5.1"
-      - uses: leafo/gh-actions-luarocks@v4
+      - uses: leafo/gh-actions-luarocks@v6
       - name: Lint and install the rock from this checkout
         run: |
           luarocks lint rockspec/neotest-kotlin-jvm-scm-1.rockspec
@@ -53,7 +53,7 @@ jobs:
           - os: macos-latest
             nvim: stable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: rhysd/action-setup-vim@v1
         with:
@@ -69,7 +69,7 @@ jobs:
     name: Coverage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: rhysd/action-setup-vim@v1
         with:
@@ -110,9 +110,9 @@ jobs:
       NEOTEST_KOTLIN_TOOLS: ${{ matrix.tool }}
       NEOTEST_KOTLIN_SUITES: junit4,junit5,junit6,kotest,regression
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/integration-setup
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.9.4"
       - uses: ./.github/actions/setup-maven
@@ -136,9 +136,9 @@ jobs:
       NEOTEST_KOTLIN_SUITES: kotest
       NEOTEST_KOTLIN_KOTEST: ${{ matrix.kotest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/integration-setup
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.9.4"
       - uses: ./.github/actions/setup-maven
@@ -155,9 +155,9 @@ jobs:
       NEOTEST_KOTLIN_TOOLS: gradle,maven
       NEOTEST_KOTLIN_SUITES: mixed
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/integration-setup
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.9.4"
       - uses: ./.github/actions/setup-maven
